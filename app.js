@@ -1,0 +1,399 @@
+/*
+ * Birthday Treasure Hunt — all logic runs on this device.
+ * No network requests are made; coordinates are never stored or sent anywhere.
+ * Only progress (which stop you're on) is saved, in localStorage.
+ */
+(() => {
+  'use strict';
+
+  const CFG = Object.assign({
+    huntId: 'hunt',
+    title: 'Treasure Hunt',
+    intro: '',
+    finale: 'You found the treasure!',
+    maxAccuracyMeters: 50,
+    requiredFixes: 2,
+    showDistance: true,
+    manualArrival: { enabled: true, pin: '' },
+    routes: [],
+  }, window.HUNT_CONFIG || {});
+  // A config with a single top-level `waypoints` array is treated as one route.
+  const ROUTES = (CFG.routes.length ? CFG.routes : [{ id: 'default', waypoints: CFG.waypoints || [] }])
+    .filter((r) => r && Array.isArray(r.waypoints) && r.waypoints.length);
+  const KEY = `treasure-hunt:${CFG.huntId}`;
+  const params = new URLSearchParams(location.search);
+  const SETUP = params.has('setup');
+  const $ = (id) => document.getElementById(id);
+
+  const findRoute = (id) => ROUTES.find((r) => r.id === id);
+  // ?route=<id> forces a specific route (handy for testing each one).
+  const FORCED_ROUTE = findRoute(params.get('route'));
+
+  function pickRoute() {
+    if (FORCED_ROUTE) return FORCED_ROUTE.id;
+    if (!ROUTES.length) return null;
+    return ROUTES[Math.floor(Math.random() * ROUTES.length)].id;
+  }
+
+  // ---------- Persistence ----------
+  function freshState() { return { routeId: pickRoute(), started: false, current: 0, unlocked: [] }; }
+
+  function loadState() {
+    try {
+      const s = JSON.parse(localStorage.getItem(KEY));
+      const route = s && findRoute(s.routeId);
+      // Keep the saved route unless it no longer exists or ?route= asks for a different one.
+      if (route && Number.isInteger(s.current) && Array.isArray(s.unlocked) &&
+          (!FORCED_ROUTE || FORCED_ROUTE === route)) {
+        // Clamp in case waypoints were removed from the config after saving.
+        s.current = Math.min(Math.max(s.current, 0), route.waypoints.length);
+        return s;
+      }
+    } catch (_) { /* private mode / corrupt data: start fresh */ }
+    return freshState();
+  }
+
+  function saveState() {
+    try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (_) { /* best effort */ }
+  }
+
+  // ---------- Runtime state ----------
+  let state = loadState();
+  let route = findRoute(state.routeId) || { waypoints: [] };
+  let WPS = route.waypoints;
+  let watchId = null;
+  let inZoneStreak = 0;     // consecutive accurate fixes inside the active geofence
+  let lastFixTime = 0;      // used to drop duplicate (cached) fixes
+  let confirmTimer = null;  // one-shot re-poll used to confirm an arrival
+  let paused = false;       // true while the celebration overlay is open
+
+  const isFinished = () => state.current >= WPS.length;
+  const shouldTrack = () => SETUP || (state.started && !isFinished());
+
+  // ---------- Geo helpers ----------
+  // Haversine great-circle distance in meters.
+  function distanceMeters(a, b) {
+    const R = 6371000;
+    const rad = (d) => (d * Math.PI) / 180;
+    const dLat = rad(b.lat - a.lat);
+    const dLng = rad(b.lng - a.lng);
+    const h = Math.sin(dLat / 2) ** 2 +
+      Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(dLng / 2) ** 2;
+    return 2 * R * Math.asin(Math.sqrt(h));
+  }
+
+  function formatDistance(d) {
+    if (d < 100) return `${Math.round(d / 5) * 5} m`;
+    if (d < 1000) return `${Math.round(d / 10) * 10} m`;
+    return `${(d / 1000).toFixed(1)} km`;
+  }
+
+  function describeDistance(d, radius) {
+    if (d <= radius) return '📍 You\'re here! Hold still…';
+    const vibe = d < radius * 3 ? '🔥 Very hot!' : d < 150 ? '♨️ Warm' : d < 400 ? '🙂 Getting there' : '🧊 Cold';
+    return CFG.showDistance ? `${vibe} · about ${formatDistance(d)} away` : vibe;
+  }
+
+  // ---------- Tracking ----------
+  function startTracking() {
+    if (watchId !== null) return;
+    if (!('geolocation' in navigator)) {
+      setGps('bad', '📵 No GPS in this browser');
+      showBanner(['This browser can\'t share location. Try Safari (iPhone) or Chrome (Android).']);
+      return;
+    }
+    // watchPosition (not polling) lets the OS batch GPS updates, which is kinder to the battery.
+    watchId = navigator.geolocation.watchPosition(onPosition, onGeoError, {
+      enableHighAccuracy: true,
+      maximumAge: 5000,
+      timeout: 20000,
+    });
+  }
+
+  function stopTracking() {
+    if (watchId !== null) navigator.geolocation.clearWatch(watchId);
+    watchId = null;
+    clearTimeout(confirmTimer);
+    confirmTimer = null;
+    inZoneStreak = 0;
+  }
+
+  function onPosition(pos) {
+    const { latitude: lat, longitude: lng, accuracy } = pos.coords;
+    if (SETUP) renderSetup(lat, lng, accuracy);
+
+    // Browsers sometimes re-deliver the same cached fix; counting it twice would defeat the debounce.
+    if (pos.timestamp === lastFixTime) return;
+    lastFixTime = pos.timestamp;
+
+    if (!state.started || isFinished()) return;
+    hideBanner();
+
+    const wp = WPS[state.current];
+    const d = distanceMeters({ lat, lng }, wp);
+    $('distance').textContent = describeDistance(d, wp.radiusMeters);
+
+    // Reject imprecise fixes: a ±200 m cell-tower fix could "teleport" someone into a zone.
+    if (accuracy > CFG.maxAccuracyMeters) {
+      inZoneStreak = 0;
+      setGps('weak', `📡 Weak GPS (±${Math.round(accuracy)} m) — try open sky`);
+      return;
+    }
+    setGps('ok', `📡 GPS good (±${Math.round(accuracy)} m)`);
+
+    if (paused) return; // don't evaluate the next stop until the celebration is dismissed
+
+    // Only the CURRENT waypoint is ever checked, so stops can't unlock out of order.
+    if (d <= wp.radiusMeters) {
+      inZoneStreak += 1;
+      if (inZoneStreak >= CFG.requiredFixes) {
+        unlockCurrent('gps');
+      } else {
+        // A stationary phone may not emit new watch updates, so ask once more to confirm.
+        requestConfirmFix();
+      }
+    } else {
+      inZoneStreak = 0;
+    }
+  }
+
+  function requestConfirmFix() {
+    if (confirmTimer) return;
+    confirmTimer = setTimeout(() => {
+      confirmTimer = null;
+      if (watchId === null) return;
+      navigator.geolocation.getCurrentPosition(onPosition, () => {}, {
+        enableHighAccuracy: true, maximumAge: 0, timeout: 15000,
+      });
+    }, 2500);
+  }
+
+  function onGeoError(err) {
+    if (err.code === err.PERMISSION_DENIED) {
+      stopTracking();
+      showDenied();
+    } else if (err.code === err.POSITION_UNAVAILABLE) {
+      setGps('weak', '📡 Can\'t get a GPS fix — step into open sky');
+    } else {
+      // TIMEOUT: the watch keeps running, so just keep waiting.
+      setGps('wait', '📡 Still searching for GPS…');
+    }
+  }
+
+  function showDenied() {
+    setGps('bad', '📵 Location is blocked');
+    const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) ||
+      (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    const fix = isIOS
+      ? 'iPhone: Settings → Privacy & Security → Location Services → turn it on, then Safari Websites → "While Using". Or tap "aA" in the address bar → Website Settings → Location → Allow.'
+      : 'Android: tap the icon left of the web address → Permissions → Location → Allow. Also check your phone\'s Location is switched on.';
+    const lines = ['We need your location to unlock clues.', fix, 'Then come back to this page.'];
+    if (CFG.manualArrival.enabled) lines.push('Stuck? Use the "Mark as arrived" button below.');
+    showBanner(lines);
+  }
+
+  // ---------- Unlocking ----------
+  function unlockCurrent(method) {
+    if (paused || isFinished()) return; // guard against double-fire
+    const wp = WPS[state.current];
+    state.unlocked.push({ id: wp.id, at: Date.now(), method });
+    state.current += 1;
+    inZoneStreak = 0;
+    saveState(); // persist BEFORE showing UI, so a refresh mid-celebration keeps progress
+    paused = true;
+    showOverlay(wp);
+    render();
+  }
+
+  function manualArrive() {
+    if (paused || isFinished()) return;
+    const pin = String(CFG.manualArrival.pin || '');
+    if (pin) {
+      const entry = window.prompt('Ask the grown-up in charge for the PIN:');
+      if (entry === null) return;
+      if (entry.trim() !== pin) { window.alert('Wrong PIN — try again.'); return; }
+    } else if (!window.confirm(`Are you really at stop ${state.current + 1}?`)) {
+      return;
+    }
+    unlockCurrent('manual');
+  }
+
+  function showOverlay(wp) {
+    const idx = WPS.indexOf(wp);
+    $('unlock-name').textContent = `Stop ${idx + 1} · ${wp.name}`;
+    $('unlock-clue').textContent = wp.clue;
+    $('unlock-overlay').hidden = false;
+    $('unlock-ok').focus();
+    if (navigator.vibrate) navigator.vibrate([200, 100, 200]); // Android only; iOS ignores
+    confetti();
+  }
+
+  function closeOverlay() {
+    $('unlock-overlay').hidden = true;
+    paused = false;
+    if (isFinished()) stopTracking(); // done: release GPS to save battery
+    render();
+  }
+
+  function confetti() {
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const box = $('confetti');
+    const colors = ['#ffb703', '#fb8500', '#219ebc', '#e63946', '#8ac926'];
+    for (let i = 0; i < 40; i++) {
+      const s = document.createElement('span');
+      s.style.left = `${Math.random() * 100}vw`;
+      s.style.background = colors[i % colors.length];
+      s.style.animationDuration = `${2 + Math.random() * 1.5}s`;
+      s.style.animationDelay = `${Math.random() * 0.6}s`;
+      box.appendChild(s);
+    }
+    setTimeout(() => box.replaceChildren(), 4500);
+  }
+
+  // ---------- Rendering ----------
+  function setGps(kind, text) {
+    const pill = $('gps-pill');
+    pill.className = `pill pill-${kind}`;
+    pill.textContent = text;
+  }
+
+  function showBanner(lines) {
+    const b = $('banner');
+    b.replaceChildren(...lines.map((t) => Object.assign(document.createElement('p'), { textContent: t })));
+    b.hidden = false;
+  }
+  function hideBanner() { $('banner').hidden = true; }
+
+  function render() {
+    const total = WPS.length;
+    const done = Math.min(state.current, total);
+    document.title = CFG.title;
+    $('title').textContent = CFG.title;
+    $('progress-label').textContent = !state.started ? `${total} secret stops to find`
+      : isFinished() ? `All ${total} stops found!` : `Stop ${done + 1} of ${total}`;
+    $('progress-bar').style.width = `${(done / total) * 100}%`;
+
+    $('start-view').hidden = state.started;
+    $('hunt-view').hidden = !state.started || isFinished();
+    $('finish-view').hidden = !state.started || !isFinished();
+    $('manual-btn').hidden = !CFG.manualArrival.enabled;
+    $('finale-text').textContent = route.finale || CFG.finale;
+    $('route-label').textContent = route.name ? `Route: ${route.name}` : '';
+    $('route-label').hidden = !route.name;
+
+    if (state.started && !isFinished()) {
+      $('active-eyebrow').textContent = `Find stop ${done + 1}`;
+      // The clue for stop N is whatever was revealed at stop N-1 (or the route's intro).
+      $('active-clue').textContent = done === 0 ? (route.intro || CFG.intro) : WPS[done - 1].clue;
+    }
+    renderHistory(done);
+  }
+
+  function renderHistory(done) {
+    const list = $('history-list');
+    list.replaceChildren();
+    WPS.slice(0, done).forEach((wp, i) => {
+      const li = document.createElement('li');
+      const det = document.createElement('details');
+      det.open = i === done - 1; // newest clue expanded
+      const sum = document.createElement('summary');
+      sum.textContent = `✅ Stop ${i + 1} · ${wp.name}`;
+      const p = document.createElement('p');
+      p.textContent = wp.clue;
+      det.append(sum, p);
+      li.append(det);
+      list.append(li);
+    });
+    $('history').hidden = done === 0;
+  }
+
+  let setupText = '';
+  function renderSetup(lat, lng, accuracy) {
+    setupText = `lat: ${lat.toFixed(6)}, lng: ${lng.toFixed(6)},`;
+    $('setup-coords').textContent = `${setupText}\n// accuracy ±${Math.round(accuracy)} m`;
+    // List every stop on every route so the organizer can check them all from one page.
+    const list = $('setup-distances');
+    list.replaceChildren(...ROUTES.flatMap((r) => r.waypoints.map((wp, i) => {
+      const d = distanceMeters({ lat, lng }, wp);
+      const inside = d <= wp.radiusMeters ? ' ✅ inside' : '';
+      return Object.assign(document.createElement('li'), {
+        textContent: `[${r.name || r.id}] ${i + 1}. ${wp.name}: ${formatDistance(d)} (radius ${wp.radiusMeters} m)${inside}`,
+      });
+    })));
+  }
+
+  async function copySetup() {
+    if (!setupText) return;
+    try {
+      await navigator.clipboard.writeText(setupText);
+      $('copy-btn').textContent = 'Copied ✓';
+    } catch (_) {
+      window.prompt('Copy these coordinates:', setupText);
+    }
+    setTimeout(() => { $('copy-btn').textContent = 'Copy coordinates'; }, 1500);
+  }
+
+  function resetProgress() {
+    const pin = String(CFG.manualArrival.pin || '');
+    if (pin) {
+      const entry = window.prompt('Enter the PIN to reset:');
+      if (entry === null || entry.trim() !== pin) return;
+    } else if (!window.confirm('Reset all progress and start over?')) {
+      return;
+    }
+    stopTracking();
+    state = freshState(); // re-rolls a random route
+    route = findRoute(state.routeId);
+    WPS = route.waypoints;
+    saveState();
+    paused = false;
+    $('unlock-overlay').hidden = true;
+    hideBanner();
+    render();
+    if (SETUP) startTracking();
+  }
+
+  // ---------- Wiring ----------
+  function init() {
+    if (!WPS.length) {
+      showBanner(['No waypoints configured — add some to waypoints.js.']);
+      return;
+    }
+    saveState(); // lock in the randomly assigned route on first launch
+
+    $('start-btn').addEventListener('click', () => {
+      state.started = true;
+      saveState();
+      render();
+      startTracking(); // triggered by a tap, which gives the permission prompt clear context
+    });
+    $('manual-btn').addEventListener('click', manualArrive);
+    $('unlock-ok').addEventListener('click', closeOverlay);
+    $('reset-btn').addEventListener('click', resetProgress);
+    $('copy-btn').addEventListener('click', copySetup);
+
+    // Battery: stop GPS when the tab is hidden / screen locked; resume when visible.
+    // Resuming also re-checks permission, so fixing it in Settings and returning just works.
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) stopTracking();
+      else if (shouldTrack()) startTracking();
+    });
+
+    if (!window.isSecureContext) {
+      showBanner(['⚠️ Location only works over HTTPS (or on localhost). Open the https:// link instead.']);
+    }
+
+    if (SETUP) $('setup-panel').hidden = false;
+    render();
+    if (shouldTrack()) startTracking();
+
+    // If permission was already denied, explain up front instead of waiting for an error.
+    if (navigator.permissions && navigator.permissions.query) {
+      navigator.permissions.query({ name: 'geolocation' }).then((p) => {
+        if (p.state === 'denied' && state.started) showDenied();
+      }).catch(() => {});
+    }
+  }
+
+  init();
+})();

@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#ffb703">
+  <title>Treasure Hunt</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="top">
+    <h1 id="title">Treasure Hunt</h1>
+    <p id="route-label" class="route-label" hidden></p>
+    <p id="progress-label" class="progress-label"></p>
+    <div class="progress-track" aria-hidden="true"><div id="progress-bar" class="progress-bar"></div></div>
+  </header>
+
+  <main>
+    <div id="banner" class="banner" role="alert" hidden></div>
+
+    <section id="start-view" hidden>
+      <div class="card">
+        <h2>Ready, explorer? 🧭</h2>
+        <p>Walk to each secret spot. When you get there, your phone unlocks the next clue.</p>
+        <p class="muted">We'll ask to use your location. It never leaves this phone.</p>
+      </div>
+      <button id="start-btn" class="btn btn-primary" type="button">Start the hunt 🗺️</button>
+    </section>
+
+    <section id="hunt-view" hidden>
+      <div class="card card-active">
+        <p id="active-eyebrow" class="eyebrow"></p>
+        <p id="active-clue" class="clue"></p>
+      </div>
+      <div class="card status" aria-live="polite">
+        <span id="gps-pill" class="pill pill-wait">📡 Finding you…</span>
+        <p id="distance" class="distance"></p>
+      </div>
+      <button id="manual-btn" class="btn btn-secondary" type="button" hidden>Can't get GPS? Mark as arrived</button>
+    </section>
+
+    <section id="finish-view" hidden>
+      <div class="card card-finish">
+        <h2>🏆 You did it!</h2>
+        <p id="finale-text" class="clue"></p>
+      </div>
+    </section>
+
+    <section id="history" hidden>
+      <h2 class="section-title">Unlocked clues</h2>
+      <ol id="history-list" class="history"></ol>
+    </section>
+
+    <!-- Organizer-only panel, shown when the URL contains ?setup -->
+    <section id="setup-panel" class="card setup" hidden>
+      <h2>🛠️ Organizer setup</h2>
+      <p class="muted">Stand on a hiding spot, wait until ± is small, then copy.</p>
+      <pre id="setup-coords">Waiting for GPS…</pre>
+      <button id="copy-btn" class="btn btn-secondary" type="button">Copy coordinates</button>
+      <ul id="setup-distances" class="setup-list"></ul>
+    </section>
+  </main>
+
+  <footer>
+    <p class="muted">🔒 Your location stays on this phone. Nothing is sent anywhere.</p>
+    <button id="reset-btn" class="link-btn" type="button">Reset progress</button>
+  </footer>
+
+  <div id="unlock-overlay" class="overlay" role="dialog" aria-modal="true" aria-labelledby="unlock-title" hidden>
+    <div class="overlay-card">
+      <p class="big-emoji" aria-hidden="true">🎉</p>
+      <h2 id="unlock-title">Clue unlocked!</h2>
+      <p id="unlock-name" class="eyebrow"></p>
+      <p id="unlock-clue" class="clue"></p>
+      <button id="unlock-ok" class="btn btn-primary" type="button">Got it!</button>
+    </div>
+  </div>
+  <div id="confetti" class="confetti" aria-hidden="true"></div>
+
+  <script src="waypoints.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
