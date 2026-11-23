@@ -41,43 +41,31 @@ window.HUNT_CONFIG = {
     {
       id: "red",
       name: "Red Dragons", // optional, shown under the title; omit to keep routes secret
-      // intro: "Optional route-specific first clue",
+      // intro: "Optional route-specific first clue", -32.098925956667124, 115.83808724627941
       waypoints: [
         {
           id: "red-1",
           name: "The Old Oak",
-          lat: -32.218669, lng: 115.685249, radiusMeters: 25,
+          lat: -32.21860734554548, lng: 115.68515502788917, radiusMeters: 25,
           clue: "Look under the loose stone at the oak's roots. Next, find where the ducks have lunch."
         },
         {
           id: "red-2",
           name: "Duck Pond",
-          lat: 40.78210, lng: -73.96580, radiusMeters: 25,
+          lat: -32.091267719170006, lng: 115.81732296558329, radiusMeters: 25,
           clue: "Quack! Your next stop has a seat for two and a view of the water."
         },
         {
           id: "red-3",
           name: "Lakeside Bench",
-          lat: 40.78300, lng: -73.96500, radiusMeters: 20,
+          lat: -32.06451680258166, lng: 115.76877495514518, radiusMeters: 20,
           clue: "Check under the bench! Then go where kids go up the ladder and down the slide."
         },
         {
           id: "red-4",
           name: "Playground",
-          lat: 40.78390, lng: -73.96620, radiusMeters: 30,
+          lat: -32.098925956667124, lng: 115.83808724627941, radiusMeters: 30,
           clue: "Slide on over to the place where you can grab a drink of water."
-        },
-        {
-          id: "red-5",
-          name: "Water Fountain",
-          lat: 40.78310, lng: -73.96760, radiusMeters: 20,
-          clue: "Almost there! The treasure waits where the music plays on Sundays."
-        },
-        {
-          id: "red-6",
-          name: "Bandstand",
-          lat: 40.78200, lng: -73.96800, radiusMeters: 30,
-          clue: "🏴‍☠️ The treasure chest is hidden behind the bandstand steps. Dig in!"
         }
       ]
     },
