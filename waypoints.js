@@ -18,9 +18,8 @@
  * A route can set its own `intro` / `finale`; otherwise the top-level ones are used.
  *
  * COORDINATES: taken from each venue's mapped location in OpenStreetMap (Nov 2026).
- * Bars mapped as a single point are usually at or near the door; bars mapped as a
- * building outline (marked "building centre" below) point at the middle of the building,
- * so those get a slightly bigger radius. To make any stop exact, stand at its door with
+ * Bars mapped as a single point are usually at or near the door. Stops marked
+ * "measured on site" were captured at the venue with ?setup. To make any stop exact, stand at its door with
  * ?setup open (e.g. https://your-site/?setup), wait for a small ±, and paste the copied
  * lat/lng over the one here.
  */
@@ -93,14 +92,14 @@ window.HUNT_CONFIG = {
         },
         {
           id: "r2-old-courthouse",
-          name: "Old Courthouse", // Henderson St (building centre)
-          lat: -32.0548017, lng: 115.7499654, radiusMeters: 30,
+          name: "Old Courthouse", // Henderson St (measured on site)
+          lat: -32.05469407926379, lng: 115.74989418630626, radiusMeters: 25,
           clue: "Cheers! Now drop anchor on South Terrace, at the home of Freo craft beer."
         },
         {
           id: "r2-sail-and-anchor",
-          name: "Sail and Anchor", // 64 South Tce (building centre)
-          lat: -32.0559961, lng: 115.7486818, radiusMeters: 30,
+          name: "Sail and Anchor", // 64 South Tce (measured on site)
+          lat: -32.05617913711073, lng: 115.74869167168623, radiusMeters: 25,
           clue: "Cheers! Final stop: Henry Street, darling, darling. The party's waiting."
         },
         {
@@ -151,14 +150,14 @@ window.HUNT_CONFIG = {
       waypoints: [
         {
           id: "r4-the-fed",
-          name: "The Fed", // Federal Hotel, 23 William St (building centre)
-          lat: -32.0547884, lng: 115.7479674, radiusMeters: 30,
+          name: "The Fed", // Federal Hotel, 23 William St (measured on site)
+          lat: -32.0546470639193, lng: 115.74808716103202, radiusMeters: 25,
           clue: "Cheers! Next, go national on Market Street."
         },
         {
           id: "r4-the-national",
-          name: "The National", // National Hotel, Market St (building centre)
-          lat: -32.0544115, lng: 115.7462101, radiusMeters: 30,
+          name: "The National", // National Hotel, Market St (measured on site)
+          lat: -32.054481876446374, lng: 115.74633567073857, radiusMeters: 25,
           clue: "Cheers! Now fly to the High Street bar named after a tropical bird (and a rum cocktail)."
         },
         {
@@ -183,8 +182,8 @@ window.HUNT_CONFIG = {
       waypoints: [
         {
           id: "r5-flight-club",
-          name: "Flight Club", // 2 South Tce (building centre)
-          lat: -32.0551553, lng: 115.7470144, radiusMeters: 30,
+          name: "Flight Club", // 2 South Tce (measured on site)
+          lat: -32.05529876139889, lng: 115.74691887259495, radiusMeters: 25,
           clue: "Cheers! Next, don't get locked up: find the ball and chain on Collie Street."
         },
         {
