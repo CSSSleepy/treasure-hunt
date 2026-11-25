@@ -26,12 +26,20 @@
   const $ = (id) => document.getElementById(id);
 
   const findRoute = (id) => ROUTES.find((r) => r.id === id);
-  // ?route=<id> forces a specific route (handy for testing each one).
-  const FORCED_ROUTE = findRoute(params.get('route'));
+  // Codes are matched ignoring case and spaces, so "red dragon" works for "REDDRAGON".
+  const normCode = (c) => String(c || '').replace(/\s+/g, '').toUpperCase();
+  const findRouteByCode = (c) => {
+    const n = normCode(c);
+    return n ? ROUTES.find((r) => r.code && normCode(r.code) === n) : undefined;
+  };
+  // If any route has a `code`, players type a code to get their route; otherwise routes are random.
+  const CODE_MODE = ROUTES.some((r) => r.code);
+  // ?route=<id> forces a route for testing; ?code=<code> skips the code box (a link you can send).
+  const FORCED_ROUTE = findRoute(params.get('route')) || findRouteByCode(params.get('code'));
 
   function pickRoute() {
     if (FORCED_ROUTE) return FORCED_ROUTE.id;
-    if (!ROUTES.length) return null;
+    if (!ROUTES.length || CODE_MODE) return null; // null = ask for a code on the start screen
     return ROUTES[Math.floor(Math.random() * ROUTES.length)].id;
   }
 
@@ -61,6 +69,11 @@
   let state = loadState();
   let route = findRoute(state.routeId) || { waypoints: [] };
   let WPS = route.waypoints;
+  function setRoute(id) {
+    state.routeId = id;
+    route = findRoute(id) || { waypoints: [] };
+    WPS = route.waypoints;
+  }
   let watchId = null;
   let inZoneStreak = 0;     // consecutive accurate fixes inside the active geofence
   let lastFixTime = 0;      // used to drop duplicate (cached) fixes
@@ -269,11 +282,13 @@
     const done = Math.min(state.current, total);
     document.title = CFG.title;
     $('title').textContent = CFG.title;
-    $('progress-label').textContent = !state.started ? `${total} secret stops to find`
+    $('progress-label').textContent = !state.routeId ? 'Enter your team code to begin'
+      : !state.started ? `${total} secret stops to find`
       : isFinished() ? `All ${total} stops found!` : `Stop ${done + 1} of ${total}`;
-    $('progress-bar').style.width = `${(done / total) * 100}%`;
+    $('progress-bar').style.width = total ? `${(done / total) * 100}%` : '0';
 
     $('start-view').hidden = state.started;
+    $('code-field').hidden = !!state.routeId;
     $('hunt-view').hidden = !state.started || isFinished();
     $('finish-view').hidden = !state.started || !isFinished();
     $('manual-btn').hidden = !CFG.manualArrival.enabled;
@@ -317,7 +332,7 @@
       const d = distanceMeters({ lat, lng }, wp);
       const inside = d <= wp.radiusMeters ? ' ✅ inside' : '';
       return Object.assign(document.createElement('li'), {
-        textContent: `[${r.name || r.id}] ${i + 1}. ${wp.name}: ${formatDistance(d)} (radius ${wp.radiusMeters} m)${inside}`,
+        textContent: `[${r.name || r.id}${r.code ? ` · code ${r.code}` : ''}] ${i + 1}. ${wp.name}: ${formatDistance(d)} (radius ${wp.radiusMeters} m)${inside}`,
       });
     })));
   }
@@ -342,31 +357,51 @@
       return;
     }
     stopTracking();
-    state = freshState(); // re-rolls a random route
-    route = findRoute(state.routeId);
-    WPS = route.waypoints;
+    state = freshState(); // back to the code box (or a new random route if codes aren't used)
+    setRoute(state.routeId);
     saveState();
     paused = false;
     $('unlock-overlay').hidden = true;
+    $('code-input').value = '';
+    $('code-error').hidden = true;
     hideBanner();
     render();
     if (SETUP) startTracking();
   }
 
   // ---------- Wiring ----------
+  function startHunt() {
+    if (!state.routeId) {
+      const r = findRouteByCode($('code-input').value);
+      if (!r) {
+        $('code-error').hidden = false;
+        $('code-input').focus();
+        return;
+      }
+      $('code-error').hidden = true;
+      setRoute(r.id);
+    }
+    state.started = true;
+    saveState();
+    render();
+    startTracking(); // triggered by a tap, which gives the permission prompt clear context
+  }
+
+  function duplicateCodes() {
+    const seen = new Set();
+    return ROUTES.map((r) => normCode(r.code)).filter((c) => c && (seen.has(c) || !seen.add(c)));
+  }
+
   function init() {
-    if (!WPS.length) {
+    if (!ROUTES.length) {
       showBanner(['No waypoints configured — add some to waypoints.js.']);
       return;
     }
-    saveState(); // lock in the randomly assigned route on first launch
+    saveState(); // lock in the assigned route (if any) on first launch
 
-    $('start-btn').addEventListener('click', () => {
-      state.started = true;
-      saveState();
-      render();
-      startTracking(); // triggered by a tap, which gives the permission prompt clear context
-    });
+    $('start-btn').addEventListener('click', startHunt);
+    $('code-input').addEventListener('keydown', (e) => { if (e.key === 'Enter') startHunt(); });
+    $('code-input').addEventListener('input', () => { $('code-error').hidden = true; });
     $('manual-btn').addEventListener('click', manualArrive);
     $('unlock-ok').addEventListener('click', closeOverlay);
     $('reset-btn').addEventListener('click', resetProgress);
@@ -383,7 +418,11 @@
       showBanner(['⚠️ Location only works over HTTPS (or on localhost). Open the https:// link instead.']);
     }
 
-    if (SETUP) $('setup-panel').hidden = false;
+    if (SETUP) {
+      $('setup-panel').hidden = false;
+      const dups = duplicateCodes();
+      if (dups.length) showBanner([`⚠️ More than one route uses the code ${dups.join(', ')} — make each code unique in waypoints.js.`]);
+    }
     render();
     if (shouldTrack()) startTracking();
 

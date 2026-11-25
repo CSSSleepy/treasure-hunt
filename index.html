@@ -24,6 +24,12 @@
         <p>Walk to each secret spot. When you get there, your phone unlocks the next clue.</p>
         <p class="muted">We'll ask to use your location. It never leaves this phone.</p>
       </div>
+      <div id="code-field" class="code-field" hidden>
+        <label for="code-input">Your team code</label>
+        <input id="code-input" type="text" autocomplete="off" autocapitalize="characters"
+               autocorrect="off" spellcheck="false" enterkeyhint="go">
+        <p id="code-error" class="code-error" role="alert" hidden>That code doesn't match a team. Check with the grown-up in charge.</p>
+      </div>
       <button id="start-btn" class="btn btn-primary" type="button">Start the hunt 🗺️</button>
     </section>
 

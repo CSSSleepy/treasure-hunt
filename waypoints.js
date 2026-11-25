@@ -1,9 +1,13 @@
 /*
  * HUNT CONFIG — the only file you need to edit.
  *
- * ROUTES: each route is its own list of stops. On first launch every phone is
- * randomly assigned ONE route and keeps it (even after refresh). "Reset progress"
- * re-rolls a new random route. Add ?route=<id> to the URL to force a route for testing.
+ * ROUTES: each route is its own list of stops, unlocked by its `code`. Players type
+ * their code on the start screen (case and spaces don't matter) and the phone keeps
+ * that route, even after refresh. "Reset progress" goes back to the code box.
+ * You can also send a link that skips the box: https://your-site/?code=DRAGON
+ * Add ?route=<id> to the URL to force a route for testing.
+ * Remove every `code` to go back to assigning routes at random.
+ * Note: anyone who opens this file can see the codes (and the clues).
  *
  * How the clues chain together (per route):
  *   intro            -> leads players to stop 1
@@ -17,8 +21,8 @@
  * (e.g. https://your-site.netlify.app/?setup) and tapping "Copy coordinates".
  */
 window.HUNT_CONFIG = {
-  // Change this string to wipe everyone's saved progress AND re-roll their route.
-  huntId: "birthday-2026-v1",
+  // Change this string to wipe everyone's saved progress and route.
+  huntId: "birthday-2026-v2",
 
   title: "Birthday Treasure Hunt",
   intro: "Your first clue: I have bark but never bite. Find the tallest one by the gate!",
@@ -33,13 +37,14 @@ window.HUNT_CONFIG = {
 
   // "I'm here" fallback for GPS trouble. Set a PIN so only a grown-up can use it,
   // leave pin "" to just ask "are you sure?", or set enabled:false to hide it.
-  // The PIN also protects "Reset progress", so kids can't re-roll their route.
+  // The PIN also protects "Reset progress", so kids can't switch to another team's code.
   manualArrival: { enabled: true, pin: "" },
 
   // PLACEHOLDER coordinates — replace every lat/lng with your real spots.
   routes: [
     {
       id: "red",
+      code: "DRAGON", // what players type to get this route; must be unique
       name: "Red Dragons", // optional, shown under the title; omit to keep routes secret
       // intro: "Optional route-specific first clue", -32.098925956667124, 115.83808724627941
       waypoints: [
@@ -71,6 +76,7 @@ window.HUNT_CONFIG = {
     },
     {
       id: "blue",
+      code: "SHARK",
       name: "Blue Sharks",
       intro: "Your first clue: Splash! Start where the ducks paddle.",
       waypoints: [
