@@ -33,9 +33,14 @@ window.HUNT_CONFIG = {
 
   // Ignore GPS fixes less precise than this. Should be >= your largest radius.
   maxAccuracyMeters: 50,
+  // Zones tighten to match the phone's GPS accuracy: with ±12 m the zone is 12 m,
+  // never smaller than this and never bigger than the stop's radiusMeters.
+  minRadiusMeters: 10,
   // Consecutive in-zone fixes needed to unlock (filters out one-off GPS jumps).
   requiredFixes: 2,
-  // Show "about 120 m away". Set false to show only hot/cold words.
+  // Offer a "Show how far away" tick box that adds "about 120 m away" to the hot/cold
+  // words. It starts unticked and each phone remembers its choice.
+  // Set false to hide the tick box and show only hot/cold words.
   showDistance: true,
 
   // "I'm here" fallback for GPS trouble. Set a PIN so only a grown-up can use it,

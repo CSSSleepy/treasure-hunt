@@ -79,6 +79,8 @@ main { padding: 0 16px; max-width: 560px; margin: 0 auto; }
   font: inherit; font-size: 1.4rem; font-weight: 800; letter-spacing: .12em; text-align: center; text-transform: uppercase;
 }
 .code-field input:focus { outline: 3px solid var(--gold); outline-offset: 2px; }
+.toggle { display: inline-flex; align-items: center; gap: 10px; margin-top: 8px; min-height: 44px; font-size: 1rem; font-weight: 700; color: var(--muted); cursor: pointer; }
+.toggle input { width: 22px; height: 22px; margin: 0; accent-color: var(--navy); }
 .code-error { margin: 8px 0 0; color: var(--bad); font-weight: 700; }
 .link-btn { background: none; border: 0; color: var(--muted); text-decoration: underline; font: inherit; font-size: .9rem; padding: 12px; min-height: 44px; }
 

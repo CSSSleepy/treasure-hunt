@@ -13,6 +13,7 @@
     intro: '',
     finale: 'You found the treasure!',
     maxAccuracyMeters: 50,
+    minRadiusMeters: 10,
     requiredFixes: 2,
     showDistance: true,
     manualArrival: { enabled: true, pin: '' },
@@ -69,6 +70,15 @@
     try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (_) { /* best effort */ }
   }
 
+  // Player's "Show how far away" choice. Kept apart from progress so a reset doesn't clear it.
+  const DIST_KEY = `${KEY}:show-distance`;
+  function loadShowMeters() {
+    try { return localStorage.getItem(DIST_KEY) === '1'; } catch (_) { return false; }
+  }
+  function saveShowMeters(on) {
+    try { localStorage.setItem(DIST_KEY, on ? '1' : '0'); } catch (_) { /* best effort */ }
+  }
+
   // ---------- Runtime state ----------
   let state = loadState();
   let route = findRoute(state.routeId) || { waypoints: [] };
@@ -84,6 +94,8 @@
   let confirmTimer = null;  // one-shot re-poll used to confirm an arrival
   let paused = false;       // true while the celebration overlay is open
   let savingPhoto = false;  // true between choosing a photo and unlocking
+  let showMeters = loadShowMeters(); // the player's "Show how far away" tick box
+  let lastReading = null;   // { d, radius } from the latest fix, to redraw when the box is ticked
 
   const isFinished = () => state.current >= WPS.length;
   const shouldTrack = () => SETUP || (state.started && !isFinished());
@@ -100,6 +112,14 @@
     return 2 * R * Math.asin(Math.sqrt(h));
   }
 
+  // The zone shrinks as GPS gets more precise: a ±8 m fix gives a tight zone, a ±40 m
+  // fix falls back to the stop's full radiusMeters. Never smaller than minRadiusMeters.
+  function zoneRadius(wp, accuracy) {
+    const max = wp.radiusMeters;
+    const min = Math.min(CFG.minRadiusMeters, max);
+    return Math.min(Math.max(Math.round(accuracy), min), max);
+  }
+
   function formatDistance(d) {
     if (d < 100) return `${Math.round(d / 5) * 5} m`;
     if (d < 1000) return `${Math.round(d / 10) * 10} m`;
@@ -109,7 +129,7 @@
   function describeDistance(d, radius) {
     if (d <= radius) return '📍 You\'re here! Hold still…';
     const vibe = d < radius * 3 ? '🔥 Very hot!' : d < 150 ? '♨️ Warm' : d < 400 ? '🙂 Getting there' : '🧊 Cold';
-    return CFG.showDistance ? `${vibe} · about ${formatDistance(d)} away` : vibe;
+    return CFG.showDistance && showMeters ? `${vibe} · about ${formatDistance(d)} away` : vibe;
   }
 
   // ---------- Tracking ----------
@@ -149,7 +169,9 @@
 
     const wp = WPS[state.current];
     const d = distanceMeters({ lat, lng }, wp);
-    $('distance').textContent = describeDistance(d, wp.radiusMeters);
+    const radius = zoneRadius(wp, accuracy);
+    lastReading = { d, radius };
+    if (!state.arrived) $('distance').textContent = describeDistance(d, radius);
 
     // Reject imprecise fixes: a ±200 m cell-tower fix could "teleport" someone into a zone.
     if (accuracy > CFG.maxAccuracyMeters) {
@@ -167,7 +189,7 @@
     }
 
     // Only the CURRENT waypoint is ever checked, so stops can't unlock out of order.
-    if (d <= wp.radiusMeters) {
+    if (d <= radius) {
       inZoneStreak += 1;
       if (inZoneStreak >= CFG.requiredFixes) {
         arriveCurrent('gps');
@@ -286,6 +308,8 @@
     state.current += 1;
     state.arrived = null;
     inZoneStreak = 0;
+    lastReading = null; // that reading was for the stop just finished
+    $('distance').textContent = '';
     saveState(); // persist BEFORE showing UI, so a refresh mid-celebration keeps progress
     paused = true;
     showOverlay(wp);
@@ -367,6 +391,8 @@
     $('finish-view').hidden = !state.started || !isFinished();
     $('manual-btn').hidden = !CFG.manualArrival.enabled || !!state.arrived;
     $('photo-step').hidden = !state.arrived;
+    $('distance-toggle').hidden = !CFG.showDistance || !!state.arrived;
+    $('distance-check').checked = showMeters;
     $('finale-text').textContent = route.finale || CFG.finale;
     $('route-label').textContent = route.name ? `Route: ${route.name}` : '';
     $('route-label').hidden = !route.name;
@@ -405,9 +431,10 @@
     const list = $('setup-distances');
     list.replaceChildren(...ROUTES.flatMap((r) => r.waypoints.map((wp, i) => {
       const d = distanceMeters({ lat, lng }, wp);
-      const inside = d <= wp.radiusMeters ? ' ✅ inside' : '';
+      const radius = zoneRadius(wp, accuracy);
+      const inside = d <= radius ? ' ✅ inside' : '';
       return Object.assign(document.createElement('li'), {
-        textContent: `[${r.name || r.id}${r.code ? ` · code ${r.code}` : ''}] ${i + 1}. ${wp.name}: ${formatDistance(d)} (radius ${wp.radiusMeters} m)${inside}`,
+        textContent: `[${r.name || r.id}${r.code ? ` · code ${r.code}` : ''}] ${i + 1}. ${wp.name}: ${formatDistance(d)} (zone ${radius} m now, max ${wp.radiusMeters} m)${inside}`,
       });
     })));
   }
@@ -483,6 +510,12 @@
     $('manual-btn').addEventListener('click', manualArrive);
     $('photo-btn').addEventListener('click', openCamera);
     $('photo-input').addEventListener('change', onPhotoChosen);
+    $('distance-check').addEventListener('change', (e) => {
+      showMeters = e.target.checked;
+      saveShowMeters(showMeters);
+      // Redraw right away rather than waiting for the next GPS update.
+      if (lastReading && !state.arrived) $('distance').textContent = describeDistance(lastReading.d, lastReading.radius);
+    });
     $('unlock-ok').addEventListener('click', closeOverlay);
     $('reset-btn').addEventListener('click', resetProgress);
     $('copy-btn').addEventListener('click', copySetup);
