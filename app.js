@@ -13,6 +13,7 @@
     intro: '',
     finale: 'You found the treasure!',
     maxAccuracyMeters: 50,
+    minRadiusMeters: 10,
     requiredFixes: 2,
     showDistance: true,
     manualArrival: { enabled: true, pin: '' },
@@ -100,6 +101,14 @@
     return 2 * R * Math.asin(Math.sqrt(h));
   }
 
+  // The zone shrinks as GPS gets more precise: a ±8 m fix gives a tight zone, a ±40 m
+  // fix falls back to the stop's full radiusMeters. Never smaller than minRadiusMeters.
+  function zoneRadius(wp, accuracy) {
+    const max = wp.radiusMeters;
+    const min = Math.min(CFG.minRadiusMeters, max);
+    return Math.min(Math.max(Math.round(accuracy), min), max);
+  }
+
   function formatDistance(d) {
     if (d < 100) return `${Math.round(d / 5) * 5} m`;
     if (d < 1000) return `${Math.round(d / 10) * 10} m`;
@@ -149,7 +158,8 @@
 
     const wp = WPS[state.current];
     const d = distanceMeters({ lat, lng }, wp);
-    $('distance').textContent = describeDistance(d, wp.radiusMeters);
+    const radius = zoneRadius(wp, accuracy);
+    $('distance').textContent = describeDistance(d, radius);
 
     // Reject imprecise fixes: a ±200 m cell-tower fix could "teleport" someone into a zone.
     if (accuracy > CFG.maxAccuracyMeters) {
@@ -167,7 +177,7 @@
     }
 
     // Only the CURRENT waypoint is ever checked, so stops can't unlock out of order.
-    if (d <= wp.radiusMeters) {
+    if (d <= radius) {
       inZoneStreak += 1;
       if (inZoneStreak >= CFG.requiredFixes) {
         arriveCurrent('gps');
@@ -405,9 +415,10 @@
     const list = $('setup-distances');
     list.replaceChildren(...ROUTES.flatMap((r) => r.waypoints.map((wp, i) => {
       const d = distanceMeters({ lat, lng }, wp);
-      const inside = d <= wp.radiusMeters ? ' ✅ inside' : '';
+      const radius = zoneRadius(wp, accuracy);
+      const inside = d <= radius ? ' ✅ inside' : '';
       return Object.assign(document.createElement('li'), {
-        textContent: `[${r.name || r.id}${r.code ? ` · code ${r.code}` : ''}] ${i + 1}. ${wp.name}: ${formatDistance(d)} (radius ${wp.radiusMeters} m)${inside}`,
+        textContent: `[${r.name || r.id}${r.code ? ` · code ${r.code}` : ''}] ${i + 1}. ${wp.name}: ${formatDistance(d)} (zone ${radius} m now, max ${wp.radiusMeters} m)${inside}`,
       });
     })));
   }
