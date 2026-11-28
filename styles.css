@@ -114,3 +114,8 @@ footer { text-align: center; padding: 16px 16px 32px; }
 @media (prefers-reduced-motion: reduce) {
   .overlay-card, .progress-bar { animation: none; transition: none; }
 }
+
+/* Photo step: shown on arrival, before the next clue unlocks */
+.card-photo { border-color: var(--ok); text-align: center; }
+.card-photo p { margin: 0 0 4px; }
+.btn:disabled { opacity: .6; cursor: progress; }

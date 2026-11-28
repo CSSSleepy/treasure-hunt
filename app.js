@@ -2,6 +2,7 @@
  * Birthday Treasure Hunt — all logic runs on this device.
  * No network requests are made; coordinates are never stored or sent anywhere.
  * Only progress (which stop you're on) is saved, in localStorage.
+ * Photos taken at each stop are saved to the phone as a download, never uploaded.
  */
 (() => {
   'use strict';
@@ -44,7 +45,9 @@
   }
 
   // ---------- Persistence ----------
-  function freshState() { return { routeId: pickRoute(), started: false, current: 0, unlocked: [] }; }
+  // `arrived` holds the arrival method ('gps' | 'manual') once the player reaches the current stop;
+  // the next clue stays locked until they take a photo there.
+  function freshState() { return { routeId: pickRoute(), started: false, current: 0, unlocked: [], arrived: null }; }
 
   function loadState() {
     try {
@@ -55,6 +58,7 @@
           (!FORCED_ROUTE || FORCED_ROUTE === route)) {
         // Clamp in case waypoints were removed from the config after saving.
         s.current = Math.min(Math.max(s.current, 0), route.waypoints.length);
+        if (s.current >= route.waypoints.length) s.arrived = null;
         return s;
       }
     } catch (_) { /* private mode / corrupt data: start fresh */ }
@@ -79,6 +83,7 @@
   let lastFixTime = 0;      // used to drop duplicate (cached) fixes
   let confirmTimer = null;  // one-shot re-poll used to confirm an arrival
   let paused = false;       // true while the celebration overlay is open
+  let savingPhoto = false;  // true between choosing a photo and unlocking
 
   const isFinished = () => state.current >= WPS.length;
   const shouldTrack = () => SETUP || (state.started && !isFinished());
@@ -155,12 +160,17 @@
     setGps('ok', `📡 GPS good (±${Math.round(accuracy)} m)`);
 
     if (paused) return; // don't evaluate the next stop until the celebration is dismissed
+    if (state.arrived) {
+      // Already here: they just need to take the photo. Leaving the zone doesn't re-lock it.
+      $('distance').textContent = '📸 Take your photo!';
+      return;
+    }
 
     // Only the CURRENT waypoint is ever checked, so stops can't unlock out of order.
     if (d <= wp.radiusMeters) {
       inZoneStreak += 1;
       if (inZoneStreak >= CFG.requiredFixes) {
-        unlockCurrent('gps');
+        arriveCurrent('gps');
       } else {
         // A stationary phone may not emit new watch updates, so ask once more to confirm.
         requestConfirmFix();
@@ -205,12 +215,76 @@
     showBanner(lines);
   }
 
+  // ---------- Arriving ----------
+  // Reaching a stop doesn't reveal the clue yet: it unlocks the "Take photo" button.
+  function arriveCurrent(method) {
+    if (paused || state.arrived || isFinished()) return; // guard against double-fire
+    state.arrived = method;
+    inZoneStreak = 0;
+    clearTimeout(confirmTimer);
+    confirmTimer = null;
+    saveState(); // persist so a reload (e.g. the camera app evicting this tab) keeps the arrival
+    $('photo-status').textContent = '';
+    $('distance').textContent = '📸 Take your photo!';
+    render();
+    if (navigator.vibrate) navigator.vibrate(200); // Android only; iOS ignores
+    $('photo-step').scrollIntoView({ block: 'start', behavior: 'smooth' });
+    $('photo-btn').focus({ preventScroll: true });
+  }
+
+  // ---------- Photos ----------
+  function openCamera() {
+    if (!state.arrived || savingPhoto) return;
+    const input = $('photo-input');
+    input.value = ''; // so picking the same file again still fires `change`
+    input.click();    // `capture` opens the camera directly on phones
+  }
+
+  async function onPhotoChosen() {
+    const file = $('photo-input').files && $('photo-input').files[0];
+    if (!file || !state.arrived || savingPhoto) return; // cancelled the camera: stay on this step
+    savingPhoto = true;
+    $('photo-btn').disabled = true;
+    $('photo-status').textContent = 'Saving your photo…';
+    try {
+      await savePhoto(file, WPS[state.current], state.current);
+    } catch (_) {
+      // Saving is best effort: a failed save still counts, so nobody gets stuck at a stop.
+    }
+    savingPhoto = false;
+    $('photo-btn').disabled = false;
+    $('photo-status').textContent = '';
+    unlockCurrent(state.arrived);
+  }
+
+  // Saves the photo to the phone by downloading it (Android: Downloads, iPhone: Files › Downloads).
+  // Throws on failure; the caller treats any failure as success.
+  async function savePhoto(file, wp, idx) {
+    const ext = (file.type.split('/')[1] || 'jpg').replace('jpeg', 'jpg').replace(/[^a-z0-9]/gi, '');
+    const slug = String(wp.name || wp.id || 'stop').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+    const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
+    const name = `treasure-hunt-stop-${idx + 1}-${slug}-${stamp}.${ext || 'jpg'}`;
+    const url = URL.createObjectURL(file);
+    try {
+      const a = Object.assign(document.createElement('a'), { href: url, download: name });
+      a.hidden = true;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      // Give the browser time to start the download before the blob URL is released.
+      await new Promise((r) => setTimeout(r, 1000));
+    } finally {
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
+    }
+  }
+
   // ---------- Unlocking ----------
   function unlockCurrent(method) {
     if (paused || isFinished()) return; // guard against double-fire
     const wp = WPS[state.current];
     state.unlocked.push({ id: wp.id, at: Date.now(), method });
     state.current += 1;
+    state.arrived = null;
     inZoneStreak = 0;
     saveState(); // persist BEFORE showing UI, so a refresh mid-celebration keeps progress
     paused = true;
@@ -219,7 +293,7 @@
   }
 
   function manualArrive() {
-    if (paused || isFinished()) return;
+    if (paused || state.arrived || isFinished()) return;
     const pin = String(CFG.manualArrival.pin || '');
     if (pin) {
       const entry = window.prompt('Ask the grown-up in charge for the PIN:');
@@ -228,7 +302,7 @@
     } else if (!window.confirm(`Are you really at stop ${state.current + 1}?`)) {
       return;
     }
-    unlockCurrent('manual');
+    arriveCurrent('manual');
   }
 
   function showOverlay(wp) {
@@ -291,7 +365,8 @@
     $('code-field').hidden = !!state.routeId;
     $('hunt-view').hidden = !state.started || isFinished();
     $('finish-view').hidden = !state.started || !isFinished();
-    $('manual-btn').hidden = !CFG.manualArrival.enabled;
+    $('manual-btn').hidden = !CFG.manualArrival.enabled || !!state.arrived;
+    $('photo-step').hidden = !state.arrived;
     $('finale-text').textContent = route.finale || CFG.finale;
     $('route-label').textContent = route.name ? `Route: ${route.name}` : '';
     $('route-label').hidden = !route.name;
@@ -361,6 +436,9 @@
     setRoute(state.routeId);
     saveState();
     paused = false;
+    savingPhoto = false;
+    $('photo-btn').disabled = false;
+    $('photo-status').textContent = '';
     $('unlock-overlay').hidden = true;
     $('code-input').value = '';
     $('code-error').hidden = true;
@@ -403,6 +481,8 @@
     $('code-input').addEventListener('keydown', (e) => { if (e.key === 'Enter') startHunt(); });
     $('code-input').addEventListener('input', () => { $('code-error').hidden = true; });
     $('manual-btn').addEventListener('click', manualArrive);
+    $('photo-btn').addEventListener('click', openCamera);
+    $('photo-input').addEventListener('change', onPhotoChosen);
     $('unlock-ok').addEventListener('click', closeOverlay);
     $('reset-btn').addEventListener('click', resetProgress);
     $('copy-btn').addEventListener('click', copySetup);
