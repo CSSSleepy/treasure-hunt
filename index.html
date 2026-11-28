@@ -21,7 +21,7 @@
     <section id="start-view" hidden>
       <div class="card">
         <h2>Ready, explorer? 🧭</h2>
-        <p>Walk to each secret spot. When you get there, your phone unlocks the next clue.</p>
+        <p>Walk to each secret spot. When you get there, snap a photo to unlock the next clue. 📸</p>
         <p class="muted">We'll ask to use your location. It never leaves this phone.</p>
       </div>
       <div id="code-field" class="code-field" hidden>
@@ -34,6 +34,14 @@
     </section>
 
     <section id="hunt-view" hidden>
+      <!-- Shown once the player reaches the stop: a photo is required to reveal the next clue. -->
+      <div id="photo-step" class="card card-photo" hidden>
+        <h2>📍 You found it!</h2>
+        <p>Take a photo here to unlock your next clue.</p>
+        <button id="photo-btn" class="btn btn-primary" type="button">Take photo 📸</button>
+        <p id="photo-status" class="muted" role="status"></p>
+        <input id="photo-input" type="file" accept="image/*" capture="environment" hidden>
+      </div>
       <div class="card card-active">
         <p id="active-eyebrow" class="eyebrow"></p>
         <p id="active-clue" class="clue"></p>
