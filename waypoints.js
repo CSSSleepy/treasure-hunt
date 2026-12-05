@@ -52,7 +52,7 @@ window.HUNT_CONFIG = {
   // each time a team completes a stop, saying whether it was by location or forced
   // ("Mark as arrived"). No location is sent. Setup steps are at the top of that file.
   // Leave "" to turn alerts off. This file is public, so anyone could find the URL.
-  notifyUrl: "",
+  notifyUrl: "https://script.google.com/macros/s/AKfycbwFc-SvnQgrjvwi0De04wUNEcTg6uZel5Hxjz2QMS6mW_XJ0mLaLPv5e7LdunFUTNvG/exec",
 
   // All stops are bars in central Fremantle. Every route finishes at Darling Darling.
   // Codes and team names are placeholders. Change them before handing out codes.
