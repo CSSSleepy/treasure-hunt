@@ -1,7 +1,9 @@
 /*
  * Birthday Treasure Hunt — all logic runs on this device.
- * No network requests are made; coordinates are never stored or sent anywhere.
- * Only progress (which stop you're on) is saved, in localStorage.
+ * Coordinates are never stored or sent anywhere.
+ * Progress (which stop you're on) is saved in localStorage. If `notifyUrl` is set, each
+ * completed stop (team, stop, and whether GPS or "Mark as arrived" was used) is also sent
+ * there so the organiser gets an email. No location is ever included.
  * Photos taken at each stop are saved to the phone as a download, never uploaded.
  */
 (() => {
@@ -17,6 +19,7 @@
     requiredFixes: 2,
     showDistance: true,
     manualArrival: { enabled: true, pin: '' },
+    notifyUrl: '',
     routes: [],
   }, window.HUNT_CONFIG || {});
   // A config with a single top-level `waypoints` array is treated as one route.
@@ -300,10 +303,67 @@
     }
   }
 
+  // ---------- Organiser alerts ----------
+  // Each completed stop is queued in localStorage and POSTed to CFG.notifyUrl (a Google Apps
+  // Script that emails the organiser). Queuing means a stop finished with no signal is sent
+  // once the phone is back online. Delivery never blocks or affects the game.
+  const OUTBOX_KEY = `${KEY}:outbox`;
+  function loadOutbox() {
+    try { const o = JSON.parse(localStorage.getItem(OUTBOX_KEY)); return Array.isArray(o) ? o : []; } catch (_) { return []; }
+  }
+  function saveOutbox(o) {
+    try { localStorage.setItem(OUTBOX_KEY, JSON.stringify(o.slice(-50))); } catch (_) { /* best effort */ }
+  }
+
+  function queueAlert(wp, idx, method) {
+    if (!CFG.notifyUrl) return;
+    const now = new Date();
+    const o = loadOutbox();
+    o.push({
+      id: `${state.routeId}:${wp.id}:${now.getTime()}`, // lets the script ignore a resent copy
+      hunt: CFG.title,
+      team: route.name || route.id,
+      code: route.code || '',
+      stop: idx + 1,
+      total: WPS.length,
+      stopName: wp.name,
+      method: method === 'gps' ? 'location' : 'forced',
+      finished: idx + 1 >= WPS.length,
+      at: now.toISOString(),
+    });
+    saveOutbox(o);
+    flushAlerts();
+  }
+
+  let flushing = false;
+  async function flushAlerts() {
+    if (!CFG.notifyUrl || flushing) return;
+    flushing = true;
+    try {
+      while (loadOutbox().length) {
+        // text/plain + no-cors avoids a CORS preflight, which Apps Script can't answer.
+        // The response is unreadable, but fetch still rejects if the phone is offline.
+        await fetch(CFG.notifyUrl, {
+          method: 'POST', mode: 'no-cors', keepalive: true,
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify(loadOutbox()[0]),
+        });
+        const o = loadOutbox();
+        o.shift();
+        saveOutbox(o);
+      }
+    } catch (_) {
+      // No signal: leave it queued and retry when back online or the page is reopened.
+    } finally {
+      flushing = false;
+    }
+  }
+
   // ---------- Unlocking ----------
   function unlockCurrent(method) {
     if (paused || isFinished()) return; // guard against double-fire
     const wp = WPS[state.current];
+    queueAlert(wp, state.current, method);
     state.unlocked.push({ id: wp.id, at: Date.now(), method });
     state.current += 1;
     state.arrived = null;
@@ -396,6 +456,9 @@
     $('finale-text').textContent = route.finale || CFG.finale;
     $('route-label').textContent = route.name ? `Route: ${route.name}` : '';
     $('route-label').hidden = !route.name;
+    $('privacy-note').textContent = CFG.notifyUrl
+      ? '🔒 Your location stays on this phone. Only the stops you complete are shared with the organiser.'
+      : '🔒 Your location stays on this phone. Nothing is sent anywhere.';
 
     if (state.started && !isFinished()) {
       $('active-eyebrow').textContent = `Find stop ${done + 1}`;
@@ -524,8 +587,13 @@
     // Resuming also re-checks permission, so fixing it in Settings and returning just works.
     document.addEventListener('visibilitychange', () => {
       if (document.hidden) stopTracking();
-      else if (shouldTrack()) startTracking();
+      else {
+        if (shouldTrack()) startTracking();
+        flushAlerts();
+      }
     });
+    window.addEventListener('online', flushAlerts);
+    flushAlerts(); // send anything left over from a stop finished offline
 
     if (!window.isSecureContext) {
       showBanner(['⚠️ Location only works over HTTPS (or on localhost). Open the https:// link instead.']);
